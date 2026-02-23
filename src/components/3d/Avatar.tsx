@@ -6,20 +6,26 @@ import { useFrame, useThree } from "@react-three/fiber";
 import * as THREE from "three";
 import { multiMocap } from "@/lib/MultiMocapEngine";
 
-export function Avatar() {
-  const { scene } = useGLTF("/models/character.glb");
+// Tambahkan onBonesLoaded ke dalam interface
+interface AvatarProps {
+  modelUrl: string;
+  onBonesLoaded?: (bones: string[]) => void;
+}
+
+export function Avatar({ modelUrl, onBonesLoaded }: AvatarProps) {
+  const { scene } = useGLTF(modelUrl);
   const avatarRef = useRef<THREE.Group>(null);
-  // Map untuk pencarian cepat
+  
   const bonesMap = useRef<Map<string, THREE.Bone>>(new Map());
   const { scene: threeScene } = useThree();
   
-  // Mencegah spam log
   const loggedErrors = useRef<Set<string>>(new Set());
   const hasPrintedList = useRef(false);
 
   useEffect(() => {
     bonesMap.current.clear();
     const allBoneNames: string[] = [];
+    hasPrintedList.current = false; 
 
     // 1. Scan Model dan Simpan Nama Asli
     scene.traverse((child) => {
@@ -33,15 +39,19 @@ export function Avatar() {
       }
     });
 
-    // 2. TAMPILKAN DAFTAR TULANG (Hanya Sekali)
+    // Panggil callback agar Parent (AnimationPage) mendapat list tulang dinamis
+    if (onBonesLoaded) {
+        onBonesLoaded(allBoneNames);
+    }
+
+    // 2. TAMPILKAN DAFTAR TULANG (Hanya Sekali per model)
     if (!hasPrintedList.current) {
-        console.clear(); // Bersihkan console biar rapi
+        console.clear();
         console.log("%c ✅ BERHASIL LOAD MODEL! INI DAFTAR TULANGNYA:", "color: green; font-size: 14px; font-weight: bold;");
         console.log("------------------------------------------------");
-        // Print sebagai tabel biar mudah dibaca
         console.table(allBoneNames); 
         console.log("------------------------------------------------");
-        console.log("⚠️ Gunakan nama PERSIS seperti di atas untuk 'Target Bone'");
+        console.log("⚠️ Target Bone pada dropdown kini otomatis diisi oleh data ini.");
         hasPrintedList.current = true;
     }
 
@@ -52,7 +62,7 @@ export function Avatar() {
     return () => {
         threeScene.remove(helper);
     };
-  }, [scene, threeScene]);
+  }, [scene, threeScene, onBonesLoaded]);
 
   useFrame(() => {
     multiMocap.connections.forEach((conn, targetNameRaw) => {
@@ -64,7 +74,6 @@ export function Avatar() {
             // Jika tidak ketemu persis, cari yang mirip (case insensitive)
             if (!targetBone) {
                 for (const [name, bone] of Array.from(bonesMap.current.entries())) {
-                    // Cek apakah nama asli mengandung nama target (Target: "Head" -> Asli: "Mixamorig:Head")
                     if (name.toLowerCase().includes(targetNameRaw.toLowerCase())) {
                         targetBone = bone;
                         break;
@@ -72,17 +81,18 @@ export function Avatar() {
                 }
             }
 
+            // --- APPLY ROTATION & OFFSET ---
             if (targetBone) {
-                // Apply Rotasi
-                const qSensor = conn.quaternion.clone();
-                const qOffset = new THREE.Quaternion().setFromEuler(conn.offset);
-                qSensor.multiply(qOffset);
-                targetBone.quaternion.slerp(qSensor, 0.5);
+                const targetQuat = new THREE.Quaternion().copy(conn.quaternion);
+                const offsetQuat = new THREE.Quaternion().setFromEuler(
+                    new THREE.Euler(conn.offset.x, conn.offset.y, conn.offset.z, 'XYZ')
+                );
+                
+                targetQuat.multiply(offsetQuat);
+                targetBone.quaternion.slerp(targetQuat, 0.5);
             } else {
-                // LOG ERROR (Hanya sekali per nama tulang, biar tidak spam)
                 if (!loggedErrors.current.has(targetNameRaw)) {
-                    console.error(`❌ ERROR KRITIS: Tulang '${targetNameRaw}' tidak ditemukan di model 3D!`);
-                    console.warn(`👉 Cek Console Log di atas untuk melihat nama tulang yang benar.`);
+                    console.warn(`[Avatar] Bone '${targetNameRaw}' tidak ditemukan di model ini.`);
                     loggedErrors.current.add(targetNameRaw);
                 }
             }
@@ -90,9 +100,5 @@ export function Avatar() {
     });
   });
 
-  return (
-    <group>
-        <primitive object={scene} ref={avatarRef} />
-    </group>
-  );
+  return <primitive object={scene} ref={avatarRef} dispose={null} />;
 }

@@ -20,7 +20,8 @@ export function Navbar() {
     return (
         <>
         <div className="fixed top-6 left-0 right-0 z-[100] flex justify-center px-4 pointer-events-none">
-            <nav className="hidden md:flex items-center gap-2 px-2 py-2 rounded-full bg-white/5 backdrop-blur-md border border-white/10 shadow-xl pointer-events-auto transition-all hover:bg-white/10">
+            {/* --- DESKTOP NAVBAR --- */}
+            <nav className="hidden md:flex items-center gap-2 px-2 py-2 rounded-full bg-black/40 backdrop-blur-xl border border-white/10 shadow-[0_8px_32px_rgba(0,0,0,0.4),inset_0_1px_1px_rgba(255,255,255,0.1)] pointer-events-auto transition-all duration-300 hover:bg-black/50">
             {navLinks.map((link) => {
                 const isActive = pathname === link.href;
                 return (
@@ -35,7 +36,7 @@ export function Navbar() {
                     {isActive && (
                     <motion.div
                         layoutId="nav-pill"
-                        className="absolute inset-0 bg-white/10 rounded-full border border-white/20"
+                        className="absolute inset-0 bg-white/10 backdrop-blur-md rounded-full border border-white/10 shadow-[inset_0_1px_1px_rgba(255,255,255,0.15)]"
                         transition={{ type: "spring", bounce: 0.2, duration: 0.6 }}
                     />
                     )}
@@ -47,7 +48,10 @@ export function Navbar() {
 
             {/* --- MOBILE NAVBAR --- */}
             <div className="md:hidden flex justify-end items-center w-full max-w-sm pointer-events-auto">
-                <button onClick={() => setIsOpen(true)} className="bg-white/10 backdrop-blur-md border border-white/10 rounded-full p-3 shadow-lg">
+                <button 
+                    onClick={() => setIsOpen(true)} 
+                    className="bg-black/40 backdrop-blur-xl border border-white/10 rounded-full p-3 shadow-[0_8px_32px_rgba(0,0,0,0.4),inset_0_1px_1px_rgba(255,255,255,0.1)] transition-all hover:bg-black/50"
+                >
                     <Menu className="w-5 h-5 text-white" />
                 </button>
             </div>
@@ -60,11 +64,11 @@ export function Navbar() {
                 initial={{ opacity: 0, y: -20 }}
                 animate={{ opacity: 1, y: 0 }}
                 exit={{ opacity: 0, y: -20 }}
-                className="fixed inset-0 z-[110] bg-black/95 backdrop-blur-xl flex flex-col items-center justify-center space-y-8"
+                className="fixed inset-0 z-[110] bg-black/80 backdrop-blur-2xl flex flex-col items-center justify-center space-y-8"
             >
                 <button 
                     onClick={() => setIsOpen(false)} 
-                    className="absolute top-6 right-6 p-3 bg-white/10 border border-white/20 rounded-full hover:bg-white/20 transition"
+                    className="absolute top-6 right-6 p-3 bg-black/40 backdrop-blur-xl border border-white/10 shadow-[inset_0_1px_1px_rgba(255,255,255,0.1)] rounded-full hover:bg-white/10 transition-all"
                 >
                     <X className="w-6 h-6 text-white" />
                 </button>
@@ -74,7 +78,7 @@ export function Navbar() {
                     key={link.name}
                     href={link.href}
                     onClick={() => setIsOpen(false)}
-                    className="text-3xl font-light tracking-widest text-white hover:text-blue-400 transition"
+                    className="text-3xl font-light tracking-widest text-gray-300 hover:text-white transition-colors"
                 >
                     {link.name}
                 </Link>
