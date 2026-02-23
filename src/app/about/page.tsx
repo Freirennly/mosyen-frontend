@@ -13,7 +13,6 @@ import * as THREE from "three";
 import { easing } from "maath"; 
 import { Navbar } from "@/components/layout/NavBar";
 
-// --- DATA PENJELASAN KOMPONEN ---
 const DESCRIPTIONS: Record<string, { title: string; info: string }> = {
   tutup: { title: "Top Enclosure", info: "Pelindung luar bagian atas yang dirancang untuk melindungi komponen elektronik dari debu." },
   wadah: { title: "Bottom Case", info: "Struktur dasar kokoh yang menyatukan seluruh modul dan menjaga stabilitas perangkat." },
@@ -25,7 +24,17 @@ const DESCRIPTIONS: Record<string, { title: string; info: string }> = {
 };
 
 // --- KOMPONEN MODEL ---
-function Model({ isDetail, setHovered }: { isDetail: boolean; setHovered: (name: string | null) => void }) {
+function Model({ 
+  isDetail, 
+  setHovered, 
+  focusedKey, 
+  setFocusedKey 
+}: { 
+  isDetail: boolean; 
+  setHovered: (name: string | null) => void;
+  focusedKey: string | null;
+  setFocusedKey: (name: string | null) => void;
+}) {
   const { scene } = useGLTF("/models/PCB.glb");
   const modelRef = useRef<THREE.Group>(null);
   const autoRotationRef = useRef(0);
@@ -36,56 +45,78 @@ function Model({ isDetail, setHovered }: { isDetail: boolean; setHovered: (name:
 
   useFrame((state, delta) => {
     if (modelRef.current) {
-      const isHoveringComponent = isDetail && localHover !== null;
-      if (!isDragging && !isHoveringComponent) {
+      // Rotasi otomatis berhenti jika dragging atau sedang fokus komponen
+      const isInteracting = isDragging || (isDetail && localHover !== null) || focusedKey !== null;
+      if (!isInteracting) {
         autoRotationRef.current += 0.005;
       }
 
       const mouseRotation = isDragging ? state.mouse.x * Math.PI : 0;
       const targetRotationY = autoRotationRef.current + mouseRotation;
+      
       easing.damp(modelRef.current.rotation, "y", targetRotationY, 0.25, delta);
-      easing.damp(modelRef.current.rotation, "x", 0.5, 0.25, delta);
+      easing.damp(modelRef.current.rotation, "x", focusedKey ? 0 : 0.5, 0.25, delta);
 
-      const targetPositionY = isDetail ? 0 : 0.3;
+      // Zoom & Position Logic
+      const targetScale = focusedKey ? 60 : (isDetail ? 35 : 40);
+      const targetPositionY = focusedKey ? -0.5 : (isDetail ? 0 : 0.3);
+      
+      easing.damp3(modelRef.current.scale, [targetScale, targetScale, targetScale], 0.4, delta);
       easing.damp(modelRef.current.position, "y", targetPositionY, 0.4, delta);
 
       scene.traverse((obj) => {
-        const isCurrentlyHovered = isDetail && localHover === obj.name;
-        const hoverOffset = isCurrentlyHovered ? 0.002 : 0;
+        if (targetNames.includes(obj.name)) {
+          // Visibility Logic: Jika ada yang di-focus, sembunyikan yang lain
+          if (focusedKey) {
+            obj.visible = obj.name === focusedKey;
+          } else {
+            // Logika original saat mode detail (tutup/wadah hilang)
+            if (obj.name === "wadah" || obj.name === "tutup") {
+              obj.visible = !isDetail;
+            } else {
+              obj.visible = true;
+            }
+          }
 
-        if (obj.name === "wadah") {
-          easing.damp(obj.position, "y", (isDetail ? -0.02 : 0) + hoverOffset, 0.2, delta);
-        } else if (obj.name === "tutup") {
-          easing.damp(obj.position, "y", (isDetail ? 0.02 : 0) + hoverOffset, 0.2, delta);
-        } else if (["OLED", "MPU6050", "C3_SUPERMINI", "VIN"].includes(obj.name)) {
-          easing.damp(obj.position, "y", (isDetail ? 0.01 : 0) + hoverOffset, 0.2, delta);
-        } else if (obj.name === "pcb") {
-          easing.damp(obj.position, "y", (isDetail ? -0.0025 : 0) + hoverOffset, 0.2, delta);
+          // Hover animation
+          const isCurrentlyHovered = isDetail && localHover === obj.name;
+          const hoverOffset = isCurrentlyHovered ? 0.002 : 0;
+
+          if (obj.name === "wadah") easing.damp(obj.position, "y", (isDetail ? -0.02 : 0) + hoverOffset, 0.2, delta);
+          else if (obj.name === "tutup") easing.damp(obj.position, "y", (isDetail ? 0.02 : 0) + hoverOffset, 0.2, delta);
+          else if (["OLED", "MPU6050", "C3_SUPERMINI", "VIN"].includes(obj.name)) {
+            easing.damp(obj.position, "y", (isDetail ? 0.01 : 0) + hoverOffset, 0.2, delta);
+          } else if (obj.name === "pcb") {
+            easing.damp(obj.position, "y", (isDetail ? -0.0025 : 0) + hoverOffset, 0.2, delta);
+          }
         }
       });
-
-      const targetScale = isDetail ? 35 : 40;
-      easing.damp3(modelRef.current.scale, [targetScale, targetScale, targetScale], 0.4, delta);
     }
   });
 
   return (
     <Float 
-      speed={isDetail && localHover ? 0 : 2} 
-      rotationIntensity={0.2} 
-      floatIntensity={0.5}
+      speed={(isDetail && localHover) || focusedKey ? 0 : 2} 
+      rotationIntensity={focusedKey ? 0 : 0.2} 
+      floatIntensity={focusedKey ? 0 : 0.5}
     >
       <group 
         ref={modelRef}
         onPointerDown={(e) => { e.stopPropagation(); setIsDragging(true); }}
         onPointerUp={() => setIsDragging(false)}
-        onPointerLeave={() => {
-          setIsDragging(false);
-          setLocalHover(null);
-          setHovered(null);
+        onClick={(e) => {
+          if (!isDetail) return;
+          e.stopPropagation();
+          let current: THREE.Object3D | null = e.object;
+          while (current && !targetNames.includes(current.name)) {
+            current = current.parent;
+          }
+          if (current && !["tutup", "wadah"].includes(current.name)) {
+            setFocusedKey(current.name);
+          }
         }}
         onPointerOver={(e) => {
-          if (!isDetail) return;
+          if (!isDetail || focusedKey) return;
           e.stopPropagation();
           let current: THREE.Object3D | null = e.object;
           while (current && !targetNames.includes(current.name)) {
@@ -109,9 +140,9 @@ function Model({ isDetail, setHovered }: { isDetail: boolean; setHovered: (name:
   );
 }
 
-function Pedestal() {
+function Pedestal({ hidden }: { hidden: boolean }) {
   return (
-    <group position={[0, -2.3, 0]}>
+    <group position={[0, -2.3, 0]} visible={!hidden}>
       <mesh>
         <cylinderGeometry args={[1.2, 1.2, 3.5, 64]} />
         <meshStandardMaterial color="#ffffff" metalness={0.5} roughness={0.8} />
@@ -120,28 +151,39 @@ function Pedestal() {
   );
 }
 
-function SceneContent({ isDetail, setHovered }: { isDetail: boolean; setHovered: (name: string | null) => void }) {
+function SceneContent({ 
+  isDetail, 
+  setHovered, 
+  focusedKey, 
+  setFocusedKey 
+}: { 
+  isDetail: boolean; 
+  setHovered: (name: string | null) => void;
+  focusedKey: string | null;
+  setFocusedKey: (name: string | null) => void;
+}) {
   const sceneGroup = useRef<THREE.Group>(null);
   const modelWrapperRef = useRef<THREE.Group>(null);
 
   useFrame((state, delta) => {
     if (sceneGroup.current) {
-      const targetX = isDetail ? 0 : 1.5;
-      const targetY = isDetail ? -0.5 : 0;
+      const targetX = focusedKey ? 0 : (isDetail ? 0 : 1.5);
+      const targetY = focusedKey ? 0 : (isDetail ? -0.5 : 0);
       easing.damp3(sceneGroup.current.position, [targetX, targetY, 0], 0.4, delta);
-    }
-    if (modelWrapperRef.current) {
-      const modelLift = isDetail ? 0.8 : 0;
-      easing.damp(modelWrapperRef.current.position, "y", modelLift, 0.4, delta);
     }
   });
 
   return (
     <group ref={sceneGroup}>
       <group ref={modelWrapperRef}>
-        <Model isDetail={isDetail} setHovered={setHovered} />
+        <Model 
+          isDetail={isDetail} 
+          setHovered={setHovered} 
+          focusedKey={focusedKey} 
+          setFocusedKey={setFocusedKey} 
+        />
       </group>
-      <Pedestal />
+      <Pedestal hidden={isDetail || !!focusedKey} />
     </group>
   );
 }
@@ -150,10 +192,14 @@ function SceneContent({ isDetail, setHovered }: { isDetail: boolean; setHovered:
 export default function HomePage() {
   const [isDetail, setIsDetail] = useState(false);
   const [hoveredKey, setHoveredKey] = useState<string | null>(null);
+  const [focusedKey, setFocusedKey] = useState<string | null>(null);
 
   return (
     <div className="relative min-h-screen bg-black overflow-hidden font-sans">
-      {/* Tampilan Header Awal */}
+      {/* Background Blur Effect when focused */}
+      <div className={`absolute inset-0 transition-all duration-700 z-0 ${focusedKey ? "backdrop-blur-md bg-black/40" : ""}`} />
+
+      {/* Header Awal */}
       <div className={`transition-opacity duration-1000 ${isDetail ? "opacity-0 pointer-events-none" : "opacity-100"}`}>
         <div className="absolute top-0 left-0 w-full hidden md:flex items-center justify-between px-10 py-9 text-white text-xl font-light tracking-widest z-20">
           MOSYEN
@@ -169,30 +215,38 @@ export default function HomePage() {
         </div>
       </div>
 
-      {/* Overlay Penjelasan saat Hover (Hanya di mode Detail) */}
-      {isDetail && hoveredKey && DESCRIPTIONS[hoveredKey] && (
-        <div className="absolute top-32 right-12 z-[60] text-right pointer-events-none transition-all duration-300 animate-in fade-in slide-in-from-right-4">
+      {/* Overlay Title (Hover) / Full Info (Focus) */}
+      {isDetail && (hoveredKey || focusedKey) && (
+        <div className="absolute top-32 right-12 z-[60] text-right pointer-events-none transition-all duration-300">
           <h2 className="text-white text-4xl font-light tracking-tighter mb-2 uppercase">
-            {DESCRIPTIONS[hoveredKey].title}
+            {DESCRIPTIONS[focusedKey || hoveredKey!]?.title}
           </h2>
-          <p className="text-zinc-400 max-w-sm text-sm leading-relaxed ml-auto">
-            {DESCRIPTIONS[hoveredKey].info}
-          </p>
+          
+          {/* Deskripsi hanya muncul jika komponen di-klik (focusedKey) */}
+          {focusedKey && (
+            <p className="text-zinc-400 max-w-sm text-sm leading-relaxed ml-auto animate-in fade-in slide-in-from-top-2">
+              {DESCRIPTIONS[focusedKey].info}
+            </p>
+          )}
           <div className="mt-4 h-[1px] w-24 bg-white/30 ml-auto" />
         </div>
       )}
 
       {/* Tombol Return */}
-      {isDetail && (
+      {(isDetail || focusedKey) && (
         <button 
           onClick={(e) => {
             e.stopPropagation();
-            setIsDetail(false);
-            setHoveredKey(null);
+            if (focusedKey) {
+              setFocusedKey(null);
+            } else {
+              setIsDetail(false);
+              setHoveredKey(null);
+            }
           }}
           className="absolute bottom-12 left-1/2 -translate-x-1/2 z-50 px-10 py-3 border border-white/20 text-white rounded-full font-light tracking-widest hover:bg-white hover:text-black transition-all duration-500"
         >
-          RETURN TO VIEW
+          {focusedKey ? "BACK TO EXPLORE" : "RETURN TO VIEW"}
         </button>
       )}
 
@@ -212,10 +266,15 @@ export default function HomePage() {
           <Environment preset="city" />
 
           <Suspense fallback={null}>
-            <SceneContent isDetail={isDetail} setHovered={setHoveredKey} />
+            <SceneContent 
+              isDetail={isDetail} 
+              setHovered={setHoveredKey} 
+              focusedKey={focusedKey}
+              setFocusedKey={setFocusedKey}
+            />
             <ContactShadows 
               position={[0, -2.3, 0]} 
-              opacity={0.4} 
+              opacity={focusedKey ? 0 : 0.4} 
               scale={10} 
               blur={2} 
             />
